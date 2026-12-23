@@ -4,7 +4,7 @@
 # V každém režimu: dotyk LOGA = zpět do menu
 #
 #   1 VÁNOCE    - blikající stromeček, A/B = koledy, zatřes = sněží
-#   2 MAZLÍČEK  - A nakrmit, B polechtat, zatřes, tleskni, zakryj, otoč
+#   2 MAZLÍČEK  - zajíček ukazuje přání: mrkev = A, míček = B, měsíc = otoč dolů
 #   3 VLOČKY    - hra: nakláněním chytej padající vločky
 #   4 NÁHODA    - zatřes = kostka, A = mince, B = kouzelná koule
 
@@ -157,7 +157,6 @@ def clamp(v, lo, hi):
 TREE = Image("00900:05550:05550:55555:00300")
 SNOW = Image("50505:05950:59995:05950:50505")
 DICE_ICON = Image("90009:00000:00900:00000:90009")
-BLINK = Image("00000:99099:00000:90009:09990")
 
 DICE = [
     Image("00000:00000:00900:00000:00000"),
@@ -242,129 +241,311 @@ def mode_vanoce():
 
 
 # ================================================================ 2 MAZLÍČEK
+#
+# Zajíček má vždy nejvýš JEDNO přání, ukáže ho obrázkem a splní ho jedna akce:
+#   mrkev = A,   míček = B,   měsíc = otočit displejem dolů.
+# U mrkve a míčku běží světýlko k tlačítku, které se má stisknout.
+# Splněné přání = srdíčko, 5 srdíček = oslava. Srdíčka zůstávají i po vypnutí
+# a zajíček podle nich roste: vajíčko -> mládě -> krátké uši -> dlouhé uši.
+# Za nic se netrestá: přání bez odpovědi jen zesmutní obličej.
+
+FOOD, BALL, SLEEP = 0, 1, 2
+PET_FILE = "zajic.txt"
+GROW_2, GROW_3 = 5, 20      # kolik srdíček je potřeba na krátké / dlouhé uši
+WISH_GAP = (8000, 15000)    # ms klidu mezi přáními (od, do)
+SAD_AFTER = 15000           # ms, po kterých z nesplněného přání zesmutní
+SLEEP_MS = 3000             # jak dlouho musí ležet displejem dolů
+
+CARROT = Image("00505:00999:00999:00090:00090")
+TOY = Image("00000:59500:99900:59500:00000")
+MOON = Image("00990:09900:09900:09900:00990")
+EGG = Image("00600:06660:66666:66666:06660")
+CRACKS = ((2, 2), (1, 3), (3, 3))
+
+LULLABY = ["G4:4", "E4:4", "G4:4", "E4:4", "D4:4", "C4:8"]
+
+
+class Leave(Exception):
+    """Dotyk loga: okamžitě ven z mazlíčka, i uprostřed animace."""
+
+
+def wait(ms):
+    """sleep(), který hlídá logo. Když displej míří dolů, logo se nepočítá
+    (dotkne se ho dlaň, na které micro:bit leží)."""
+    end = running_time() + ms
+    while True:
+        if logo_tap() and accelerometer.get_z() < 700:
+            raise Leave()
+        left = end - running_time()
+        if left <= 0:
+            return
+        sleep(min(left, 20))
+
+
+def load_pet():
+    try:
+        with open(PET_FILE) as f:
+            return max(-1, int(f.read()))
+    except Exception:
+        return -1               # -1 = ještě vajíčko
+
+
+def save_pet(hearts):
+    try:
+        with open(PET_FILE, "w") as f:
+            f.write(str(hearts))
+    except Exception:
+        pass
+
+
+def pet_stage(hearts):
+    return 1 if hearts < GROW_2 else 2 if hearts < GROW_3 else 3
+
+
+def pet_face(stage, mood="calm"):
+    """Obličej: stage 1 bez uší, 2 krátké uši, 3 dlouhé. Smutnému uši visí."""
+    eyes = "00000" if mood == "blink" else "09090"
+    mouth = {"laugh": "99999:09990", "sad": "09990:90009",
+             "chew": "00000:09990"}.get(mood, "90009:09990")
+    ears = "50005" if stage > 1 else "00000"
+    if mood == "sad" and stage > 1:
+        ears = "00000"
+        eyes = "59095"
+    if stage == 3:
+        return Image(":".join((ears, ears, eyes, mouth)))
+    return Image(":".join((ears, eyes, "00000", mouth)))
+
+
+class Pet:
+    def __init__(self):
+        self.hearts = load_pet()
+        self.wish = None
+        self.last_wish = SLEEP
+        self.wish_at = 0
+        self.call_at = 0        # kdy se má přání znovu ozvat
+        self.calls = 0
+        self.next_wish = running_time() + 3000
+        self.blink_at = running_time() + 4000
+        self.deaf_until = 0     # mikrofon neposlouchá vlastní zvuky
+
+    def face(self, mood="calm"):
+        return pet_face(pet_stage(self.hearts), mood)
+
+    def flip(self, a, b, times, ms):
+        for _ in range(times):
+            display.show(a)
+            wait(ms)
+            display.show(b)
+            wait(ms)
+
+    def settle(self):
+        """Po každé animaci: zahoď stisky a zvuky, které přišly během ní."""
+        clear_inputs()
+        self.deaf_until = running_time() + 1000
+
+    # ---- vajíčko
+
+    def hatch(self):
+        """Každý stisk, zatřesení nebo tlesknutí naťukne skořápku.
+        Po chvíli praská i samo, takže se tu nedá zaseknout."""
+        egg = EGG.copy()
+        self.settle()
+        for (x, y) in CRACKS:
+            start = running_time()
+            while running_time() - start < 6000:
+                display.show(egg)
+                wait(40)
+                if (button_a.was_pressed() or button_b.was_pressed()
+                        or accelerometer.was_gesture("shake") or self.heard()):
+                    break
+                if (running_time() - start) % 2000 > 1800:
+                    self.flip(egg.shift_left(1), egg.shift_right(1), 1, 90)
+            egg.set_pixel(x, y, 0)
+            beep(500, 60)
+            self.flip(egg.shift_left(1), egg.shift_right(1), 2, 80)
+            self.settle()
+        self.hearts = 0
+        save_pet(0)
+        play(FANFARE)
+        self.flip(egg, self.face(), 3, 150)
+        display.show(self.face("laugh"))
+        wait(1000)
+        self.wish = None
+        self.next_wish = running_time() + 2000
+        self.settle()
+
+    def restart(self):
+        """Držení A+B 3 sekundy = nové vajíčko."""
+        for i in range(3):
+            display.show(EGG)
+            beep(700 - i * 150, 100)
+            for _ in range(10):
+                wait(100)
+                if not (button_a.is_pressed() and button_b.is_pressed()):
+                    self.settle()
+                    return
+        self.hearts = -1
+        save_pet(-1)
+
+    # ---- přání
+
+    def heard(self):
+        loud = microphone.was_event(SoundEvent.LOUD)
+        return loud and running_time() > self.deaf_until
+
+    def new_wish(self):
+        if self.hearts < 3:         # první tři přání jdou popořadě
+            w = self.hearts
+        else:
+            w = random.choice([i for i in (FOOD, BALL, SLEEP)
+                               if i != self.last_wish])
+        self.wish = self.last_wish = w
+        self.wish_at = self.call_at = running_time()
+        self.calls = 0
+
+    def show_wish(self, now):
+        if now >= self.call_at:
+            # nejdřív volá častěji, pak už jen občas, ať neotravuje
+            self.calls += 1
+            self.call_at = now + (5000 if self.calls < 4 else 20000)
+            play(["E5:1", "A5:2"])
+            self.deaf_until = now + 1000
+        t = now - self.wish_at
+        step = t // 250 % 10
+        if step > 6:
+            img = self.face("sad" if t > SAD_AFTER else "calm")
+        elif self.wish == SLEEP:    # měsíc klesá = otoč displejem dolů
+            img = MOON.shift_down(max(0, step - 2))
+        else:                       # světýlko běží k tlačítku A / B
+            food = self.wish == FOOD
+            img = (CARROT if food else TOY).copy()
+            if step % 3 < 2:
+                x = 1 - step % 3
+                img.set_pixel(x if food else 4 - x, 2, 9)
+        display.show(img)
+
+    def grant(self):
+        old = self.face()
+        old_stage = pet_stage(self.hearts)
+        self.hearts += 1
+        save_pet(self.hearts)
+        self.wish = None
+        display.show(Image.HEART)
+        wait(600)
+        # řádek pěti světýlek = kolik srdíček chybí do oslavy
+        n = (self.hearts - 1) % 5 + 1
+        for full in (n - 1, n):
+            img = Image(5, 5)
+            for x in range(5):
+                img.set_pixel(x, 2, 9 if x < full else 3)
+            display.show(img)
+            if full == n:
+                beep(500 + n * 100, 150)
+            wait(500)
+        if n == 5:
+            play(FANFARE)
+            if pet_stage(self.hearts) != old_stage:
+                self.flip(old, self.face(), 4, 200)
+            else:
+                self.flip(Image.HEART, Image.HEART_SMALL, 4, 150)
+            display.show(self.face("laugh"))
+            wait(1200)
+        self.next_wish = running_time() + random.randint(*WISH_GAP)
+
+    def act(self, what):
+        """Tlačítko A = krmení, B = hraní."""
+        if self.wish is not None and self.wish != what:
+            beep(200, 200)          # chce něco jiného: zavrtí hlavou
+            f = self.face()
+            self.flip(f.shift_left(1), f.shift_right(1), 2, 130)
+            self.wish_at = running_time() - 1  # hned zase ukaž přání
+        else:
+            if what == FOOD:
+                play(YUM)
+                self.flip(self.face("laugh"), self.face("chew"), 3, 150)
+            else:
+                sfx(Sound.GIGGLE)
+                ball = TOY.shift_right(1)
+                self.flip(ball.shift_up(1), ball.shift_down(1), 3, 130)
+                self.flip(self.face("laugh"), self.face(), 2, 150)
+            if self.wish == what:
+                self.grant()
+        self.settle()
+
+    def face_down(self):
+        """Displejem dolů: ospalý usne, jinak hraje na schovávanou."""
+        display.clear()
+        sleepy = self.wish == SLEEP
+        if sleepy:
+            play(LULLABY)
+        start = seen = running_time()
+        rested = False
+        while running_time() - seen < 300:      # 300 ms: ignoruj zákmity
+            sleep(20)
+            if accelerometer.current_gesture() == "face down":
+                seen = running_time()
+            if sleepy and not rested and seen - start > SLEEP_MS:
+                rested = True
+                play(["C5:1", "E5:1", "G5:3"])  # vyspaný, otoč ho zpátky
+        quiet()
+        clear_inputs()
+        if rested:
+            sfx(Sound.YAWN)
+            self.flip(Image.ASLEEP, self.face(), 1, 500)
+            self.grant()
+        elif not sleepy:
+            sfx(Sound.GIGGLE)
+            display.show(Image.SURPRISED)
+            wait(500)
+            display.show(self.face("laugh"))
+            wait(800)
+        self.settle()
+
+    # ---- jeden průchod smyčkou
+
+    def step(self):
+        if button_a.is_pressed() and button_b.is_pressed():
+            self.restart()
+        elif accelerometer.current_gesture() == "face down":
+            self.face_down()
+        elif button_a.was_pressed():
+            self.act(FOOD)
+        elif button_b.was_pressed():
+            self.act(BALL)
+        elif accelerometer.was_gesture("shake"):
+            sfx(Sound.SLIDE)
+            display.show(Image.CONFUSED)
+            wait(1000)
+            self.settle()
+        elif self.heard():
+            sfx(Sound.SPRING)
+            display.show(Image.SURPRISED)
+            wait(800)
+            self.settle()
+        else:
+            now = running_time()
+            if self.wish is None and now >= self.next_wish:
+                self.new_wish()
+            if self.wish is not None:
+                self.show_wish(now)
+            elif now >= self.blink_at:
+                display.show(self.face("blink"))
+                wait(150)
+                self.blink_at = now + 4000
+            else:
+                display.show(self.face())
+            wait(40)
+
 
 def mode_mazlicek():
-    hunger = 2      # 0 = sytý, 10 = hladový
-    joy = 6         # 0 = smutný, 10 = šťastný
-    sleeping = False
-    dark_since = None
-    hiding = False
-    last_tick = running_time()
-    last_blink = running_time()
-    last_snore = 0
-    quiet_until = 0  # mikrofon neposlouchá, když mazlíček sám dělá zvuky
-
-    while True:
-        if logo_tap():
-            return
-        now = running_time()
-
-        # čas plyne: hlad roste, nálada pomalu klesá
-        if now - last_tick > 9000:
-            hunger = clamp(hunger + 1, 0, 10)
-            joy = clamp(joy - 1, 0, 10)
-            last_tick = now
-
-        # tma (zakrytý displej) -> spánek
-        light = display.read_light_level()
-        if light < 6:
-            if dark_since is None:
-                dark_since = now
-            elif not sleeping and now - dark_since > 1500:
-                sleeping = True
-        else:
-            dark_since = None
-            if sleeping and light > 15:
-                sleeping = False
-                sfx(Sound.YAWN)
-                quiet_until = now + 2000
-                display.show(Image.SURPRISED)
-                sleep(600)
-
-        if sleeping:
-            display.show(Image.ASLEEP)
-            if now - last_snore > 3000:
-                play(["C3:2", "R:1", "G2:4"])
-                quiet_until = now + 1200
-                last_snore = now
-            if button_a.was_pressed() or button_b.was_pressed():
-                sleeping = False
-                dark_since = None
-                sfx(Sound.YAWN)
-                quiet_until = now + 2000
-            sleep(50)
-            continue
-
-        # otočení displejem dolů = schová se, po otočení zpět "KUK!"
-        if accelerometer.current_gesture() == "face down":
-            hiding = True
-            display.clear()
-            sleep(50)
-            continue
-        if hiding:
-            hiding = False
-            sfx(Sound.GIGGLE)
-            scroll("KUK!")
-            quiet_until = running_time() + 500
-
-        # krmení
-        if button_a.was_pressed():
-            hunger = clamp(hunger - 4, 0, 10)
-            joy = clamp(joy + 1, 0, 10)
-            play(YUM)
-            quiet_until = now + 1500
-            for _ in range(3):
-                display.show(Image("00000:09090:00000:99999:00000"))
-                sleep(150)
-                display.show(Image("00000:09090:00000:09990:00000"))
-                sleep(150)
-            display.show(Image.HEART)
-            sleep(500)
-
-        # lechtání
-        if button_b.was_pressed():
-            joy = clamp(joy + 3, 0, 10)
-            sfx(Sound.GIGGLE)
-            quiet_until = now + 1800
-            display.show([Image.HAPPY, Image("09090:00000:99999:90009:09990")] * 3,
-                         delay=150)
-
-        # zatřesení = zamotaná hlava
-        if accelerometer.was_gesture("shake"):
-            joy = clamp(joy - 1, 0, 10)
-            sfx(Sound.SLIDE)
-            quiet_until = now + 1500
-            display.show(Image.CONFUSED)
-            sleep(1000)
-
-        # hlasitý zvuk (tlesknutí) = lekne se
-        if running_time() < quiet_until:
-            microphone.was_event(SoundEvent.LOUD)
-        elif microphone.was_event(SoundEvent.LOUD):
-            joy = clamp(joy - 1, 0, 10)
-            sfx(Sound.SPRING)
-            quiet_until = running_time() + 1500
-            display.show(Image.SURPRISED)
-            sleep(800)
-
-        # nálada -> obličej
-        if hunger >= 8:
-            face = Image.SAD
-            if random.randint(0, 200) == 0:
-                scroll("MÁM HLAD!")
-        elif joy >= 7:
-            face = Image.HAPPY
-        elif joy <= 2:
-            face = Image.SAD
-        else:
-            face = Image.SMILE
-
-        if now - last_blink > 4000:
-            display.show(BLINK)
-            sleep(150)
-            last_blink = now
-        display.show(face)
-        sleep(40)
+    pet = Pet()
+    try:
+        while True:
+            if pet.hearts < 0:
+                pet.hatch()
+            pet.step()
+    except Leave:
+        pass
 
 
 # ================================================================ 3 VLOČKY
@@ -498,7 +679,7 @@ def mode_nahoda():
 
 MODES = [
     ("VÁNOCE", TREE, mode_vanoce),
-    ("MAZLÍČEK", Image.RABBIT, mode_mazlicek),
+    ("MAZLÍČEK", pet_face(3), mode_mazlicek),
     ("VLOČKY", SNOW, mode_vlocky),
     ("NÁHODA", DICE_ICON, mode_nahoda),
 ]
