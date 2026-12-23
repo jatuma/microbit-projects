@@ -22,7 +22,8 @@ TEXT_DELAY = 120   # ms na jeden sloupec posouvaného textu (vyšší = pomalej�
 # ---------------------------------------------------------------- zvuk
 # Zvuk jen do reproduktoru (pin=None), piny zůstávají volné.
 
-def play(tune):
+def play(tune, bpm=160):
+    music.set_tempo(bpm=bpm)
     music.play(tune, pin=None, wait=False)
 
 
@@ -169,15 +170,27 @@ DICE = [
 
 # ---------------------------------------------------------------- melodie
 
-JINGLE = ["E5:4", "E5:4", "E5:8", "E5:4", "E5:4", "E5:8", "E5:4", "G5:4",
-          "C5:6", "D5:2", "E5:16", "F5:4", "F5:4", "F5:6", "F5:2", "F5:4",
-          "E5:4", "E5:4", "E5:2", "E5:2", "E5:4", "D5:4", "D5:4", "E5:4",
-          "D5:8", "G5:8"]
+# Noty: "TÓN+OKTÁVA:DÉLKA", délka 4 = čtvrťová nota. Mezi takty je mezera.
 
-WISH = ["D5:4", "G5:4", "G5:2", "A5:2", "G5:2", "F#5:2", "E5:4", "C5:4",
-        "E5:4", "A5:4", "A5:2", "B5:2", "A5:2", "G5:2", "F#5:4", "D5:4",
-        "F#5:4", "B5:4", "B5:2", "C6:2", "B5:2", "A5:2", "G5:4", "E5:4",
-        "D5:2", "D5:2", "E5:4", "A5:4", "F#5:4", "G5:8"]
+# Rolničky (refrén, 4/4) - druhá půlka se vrací domů na C
+_J1 = ["E5:4", "E5:4", "E5:8",  "E5:4", "E5:4", "E5:8",
+       "E5:4", "G5:4", "C5:6", "D5:2",  "E5:16"]
+_J2 = ["F5:4", "F5:4", "F5:6", "F5:2",  "F5:4", "E5:4", "E5:4", "E5:2", "E5:2"]
+JINGLE = (_J1 + _J2 + ["E5:4", "D5:4", "D5:4", "E5:4",  "D5:8", "G5:8"] +
+          _J1 + _J2 + ["G5:4", "G5:4", "F5:4", "D5:4",  "C5:12", "R:4"])
+
+# We Wish You a Merry Christmas (3/4): sloka + refrén
+_W = ["E5:4", "A5:4", "F#5:4",  "G5:8"]     # společný závěr
+WISH = (["D5:4",
+         "G5:4", "G5:2", "A5:2", "G5:2", "F#5:2",  "E5:4", "E5:4", "E5:4",
+         "A5:4", "A5:2", "B5:2", "A5:2", "G5:2",  "F#5:4", "D5:4", "D5:4",
+         "B5:4", "B5:2", "C6:2", "B5:2", "A5:2",  "G5:4", "E5:4", "D5:2", "D5:2"]
+        + _W +
+        ["D5:4",
+         "G5:4", "G5:4", "G5:4",  "F#5:8", "F#5:4",
+         "G5:4", "F#5:4", "E5:4",  "D5:8", "A5:4",
+         "B5:4", "A5:4", "G5:4",  "D6:4", "D5:4", "D5:2", "D5:2"]
+        + _W)
 
 FANFARE = ["C5:2", "E5:2", "G5:2", "C6:6"]
 YUM = ["C5:1", "E5:1", "G5:1", "C6:2"]
@@ -215,9 +228,9 @@ def mode_vanoce():
         if logo_tap():
             return
         if button_a.was_pressed():
-            play(JINGLE)
+            play(JINGLE, 200)
         if button_b.was_pressed():
-            play(WISH)
+            play(WISH, 180)
         if accelerometer.was_gesture("shake"):
             sfx(Sound.TWINKLE)
             snowfall(30)
@@ -492,7 +505,7 @@ MODES = [
 
 
 def intro():
-    play(JINGLE[:11])
+    play(_J1, 200)
     snowfall(16)
     display.show(TREE)
     sleep(600)
