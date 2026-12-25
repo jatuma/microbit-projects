@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wheel:bit – kde je auto</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
+  --out: #257de0; --home: #f47230; --hit: #dc3c3d; --good: #0aac23; --warn: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+    --out: #338ced; --home: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; background: var(--plane); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; }
+#link { display: flex; gap: 8px; align-items: center; color: var(--ink-2); }
+#link b { font-size: 16px; line-height: 1; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.side { display: grid; gap: 16px; }
+.map { position: relative; }
+svg { display: block; width: 100%; height: min(72vh, 720px); min-height: 320px; }
+svg text { font-size: 12px; fill: var(--ink-2); }
+svg .name { fill: var(--ink); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--ink-2); font-size: 13px; margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 22px; height: 12px; min-height: 0; }
+.label { color: var(--ink-2); font-size: 13px; }
+.hero { font-size: 46px; font-weight: 650; line-height: 1.1; }
+.value { font-size: 21px; font-weight: 600; line-height: 1.25; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin-top: 14px; }
+.old { opacity: .45; }
+.note { color: var(--ink-2); font-size: 13px; margin: 8px 0 0; }
+input { font: inherit; width: 84px; padding: 4px 8px; color: inherit; background: var(--plane);
+  border: 1px solid var(--axis); border-radius: 6px; }
+code { font: 600 14px ui-monospace, Menlo, Consolas, monospace; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+td { padding: 3px 0; border-top: 1px solid var(--grid); }
+td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+[hidden] { display: none !important; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; } svg { height: 56vh; } body { padding: 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kde je auto</h1>
+  <div id="link" role="status"><b id="mark">○</b><span id="state">Připojuji se k programu…</span></div>
+</header>
+<main>
+  <section class="card map" aria-label="Mapa">
+    <div class="legend">
+      <span><svg><line x1="0" y1="6" x2="22" y2="6" stroke="var(--out)" stroke-width="2.5"/></svg>řízená jízda</span>
+      <span><svg><line x1="0" y1="6" x2="22" y2="6" stroke="var(--home)" stroke-width="2.5" stroke-dasharray="6 4"/></svg>návrat</span>
+      <span><svg><path d="M7 2l8 8M15 2l-8 8" stroke="var(--hit)" stroke-width="2.5"/></svg>náraz</span>
+    </div>
+    <svg id="map" role="img" aria-label="Mapa cesty auta od startu"></svg>
+    <div id="tip" hidden></div>
+    <p class="note">Start je místo, kde se zapnula jízda. Nahoře je směr, kterým tam auto mířilo. Poloha je odhad z rychlosti kol a kompasu, s délkou jízdy se zhoršuje.</p>
+  </section>
+  <div class="side">
+    <section class="card" id="numbers">
+      <div class="label">Vzdálenost od startu</div>
+      <div class="hero" id="distance">–</div>
+      <div class="tiles">
+        <div><div class="label">Leží směrem</div><div class="value" id="bearing">–</div></div>
+        <div><div class="label">Natočení auta</div><div class="value" id="heading">–</div></div>
+        <div><div class="label">Ujeto dopředu</div><div class="value" id="forward">–</div></div>
+        <div><div class="label">Ujeto dozadu</div><div class="value" id="back">–</div></div>
+        <div><div class="label">Auto</div><div class="value" id="doing">–</div></div>
+        <div><div class="label">Signál rádia</div><div class="value" id="signal">–</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Kalibrace vzdálenosti</h2>
+      <label>Skutečně ujeto <input id="real" type="number" min="1" step="1" inputmode="decimal"> cm</label>
+      <p class="note" id="advice"></p>
+    </section>
+    <section class="card">
+      <h2>Čidla</h2>
+      <table><tbody id="sensors"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const FLAG = { compass: 1, set: 2, still: 4, stuck: 16, lifted: 32 };
+const BUMP = 1700;     // mg, větší vodorovná špička = náraz. Běžná jízda se chvěje do 1500.
+const OFF = 0, DRIVE = 1, BACK = 2;
+const NS = "http://www.w3.org/2000/svg";
+let samples = [], link = null, online = false, arrived = 0, view = null, dirty = true;
+
+const number = (v, digits) => v.toLocaleString("cs-CZ", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const metres = mm => number(mm / 1000, 2) + " m";
+const wrap = a => ((a + 180) % 360 + 360) % 360 - 180;
+const distance = s => Math.hypot(s.x, s.y);
+
+function side(angle) {
+  const a = Math.round(angle);
+  if (Math.abs(a) < 5) return "rovně";
+  if (Math.abs(a) > 175) return "opačně (180°)";
+  return Math.abs(a) + "° " + (a > 0 ? "vpravo" : "vlevo");
+}
+
+function doing(s) {
+  if (s.flags & FLAG.lifted) return "zvednuté";
+  if (s.flags & FLAG.stuck) return "zadrhlo se";
+  if (!s.left && !s.right) return s.mode === BACK ? "návrat, stojí" : "stojí";
+  if (s.mode === BACK) return "vrací se";
+  if (s.left * s.right <= 0) return "otáčí se";
+  return s.left > 0 ? "jede dopředu" : "jede dozadu";
+}
+
+function strength(dbm) {
+  return dbm > -55 ? "silný" : dbm > -72 ? "střední" : "slabý";
+}
+
+const source = new EventSource("/data");
+source.onopen = () => { online = true; dirty = true; };
+source.onerror = () => { online = false; dirty = true; };
+source.onmessage = event => {
+  const m = JSON.parse(event.data);
+  if (m.link) link = m.link;
+  if (m.history) { samples = m.history; view = null; arrived = samples.length ? performance.now() : 0; }
+  if (m.sample) {
+    const last = samples[samples.length - 1];
+    if (last && last.mode === OFF && m.sample.mode === OFF) samples.pop();    // po konci jízdy stačí poslední stav
+    samples.push(m.sample); arrived = performance.now();
+  }
+  dirty = true;
+};
+
+function showLink(fresh) {
+  let mark = "●", color = "var(--good)", text;
+  if (!online || !link) [mark, color, text] = ["✕", "var(--hit)", "Program v počítači neběží. Spusťte dashboard/server.py."];
+  else if (link.source === "ukazka") text = "Ukázka: vymyšlená jízda";
+  else if (link.source === "zaznam") text = fresh ? "Přehrávám uloženou jízdu" : "Uložená jízda skončila";
+  else if (!link.controller) [mark, color, text] = ["▲", "var(--warn)", "Hledám ovladač. Připojte ho k počítači přes USB."];
+  else if (!fresh) [mark, color, text] = ["▲", "var(--warn)", "Ovladač je připojený, auto mlčí" + (arrived ? " už " + Math.round((performance.now() - arrived) / 1000) + " s" : "") + "."];
+  else text = "Živě z auta";
+  $("mark").textContent = mark;
+  $("mark").style.color = color;
+  $("state").textContent = text;
+}
+
+function showNumbers(s) {
+  $("distance").textContent = s ? metres(distance(s)) : "–";
+  $("bearing").textContent = !s ? "–" : distance(s) < 50 ? "na startu" : side(Math.atan2(s.x, s.y) * 180 / Math.PI);
+  $("heading").textContent = s ? side(s.heading / 10) : "–";
+  $("forward").textContent = s ? metres(s.forward) : "–";
+  $("back").textContent = s ? metres(s.back) : "–";
+  $("doing").textContent = s ? doing(s) : "–";
+  $("signal").textContent = s ? strength(s.signal) : "–";
+  const rows = !s ? [] : [
+    ["Kompas", !(s.flags & FLAG.set) ? "není nastavený" : s.flags & FLAG.compass ? "v pořádku" : "silné rušení"],
+    ["Síla magnetického pole", number(s.field / 10, 1) + " µT"],
+    ["Svislé chvění", s.shake + " mg"],
+    ["Vodorovná špička", s.peak + " mg"],
+    ["Náklon x / y / z", [s.ax, s.ay, s.az].join(" / ") + " mg"],
+    ["Povel levé / pravé kolo", s.left + " / " + s.right + " %"],
+    ["Síla signálu", s.signal + " dBm"],
+    ["Nárazů v této jízdě", samples.filter((v, i) => hit(i)).length],
+  ];
+  $("sensors").replaceChildren(...rows.map(row => {
+    const tr = document.createElement("tr");
+    for (const v of row) tr.appendChild(document.createElement("td")).textContent = v;
+    return tr;
+  }));
+}
+
+function showAdvice(s) {
+  const real = Number($("real").value) * 10;
+  const how = "Zapněte jízdu, ujeďte asi 2 m rovně jedním směrem, zastavte a změřte dráhu metrem.";
+  if (!s || s.forward + s.back < 300 || !(real > 0)) { $("advice").textContent = how; return; }
+  if (Math.min(s.forward, s.back) > 0.05 * Math.max(s.forward, s.back)) {
+    $("advice").textContent = "Auto jelo dopředu i dozadu. Pro kalibraci jeďte jen jedním směrem.";
+    return;
+  }
+  const ahead = s.forward > s.back;
+  const scale = Math.round((ahead ? s.scale_forward : s.scale_back) * real / (ahead ? s.forward : s.back));
+  const code = document.createElement("code");
+  code.textContent = (ahead ? "SCALE_FORWARD" : "SCALE_BACK") + " = " + scale;
+  $("advice").replaceChildren("Odhad byl " + metres(ahead ? s.forward : s.back) + ". Do auto/main.py patří ", code,
+    scale < 30 || scale > 250 ? " To je podezřele daleko od 100, zkontrolujte zadané číslo." : "");
+}
+
+const bump = s => s.peak > BUMP && !(s.flags & FLAG.lifted);     // v ruce se otřesy nepočítají
+const hit = i => bump(samples[i]) && !(i && bump(samples[i - 1]));
+
+function make(name, attributes, text) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attributes) e.setAttribute(k, attributes[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function drawMap(s) {
+  const svg = $("map"), w = svg.clientWidth, h = svg.clientHeight;
+  // Výřez se jen zvětšuje, ať mapa neskáče
+  let box = view || { x0: -500, x1: 500, y0: -300, y1: 700 };
+  for (const v of samples) {
+    box = { x0: Math.min(box.x0, v.x - 200), x1: Math.max(box.x1, v.x + 200),
+            y0: Math.min(box.y0, v.y - 200), y1: Math.max(box.y1, v.y + 200) };
+  }
+  view = box;
+  const scale = Math.min(w / (box.x1 - box.x0), h / (box.y1 - box.y0));
+  const X = x => w / 2 + (x - (box.x0 + box.x1) / 2) * scale;
+  const Y = y => h / 2 - (y - (box.y0 + box.y1) / 2) * scale;
+  svg.toMap = { X, Y };
+  const parts = [];
+  const step = [100, 200, 500, 1000, 2000, 5000, 10000].find(v => v * scale >= 60) || 20000;
+  const left = (box.x0 + box.x1) / 2 - w / 2 / scale, bottom = (box.y0 + box.y1) / 2 - h / 2 / scale;
+  const name = v => number(v / 1000 || 0, step < 1000 && v ? 1 : 0) + " m";
+  for (let x = Math.ceil(left / step) * step; X(x) < w; x += step) {
+    parts.push(make("line", { x1: X(x), x2: X(x), y1: 0, y2: h, stroke: x ? "var(--grid)" : "var(--axis)" }));
+    if (X(x) > 45 && X(x) < w - 25) parts.push(make("text", { x: X(x) + 4, y: h - 5 }, name(x)));
+  }
+  for (let y = Math.ceil(bottom / step) * step; Y(y) > 0; y += step) {
+    parts.push(make("line", { x1: 0, x2: w, y1: Y(y), y2: Y(y), stroke: y ? "var(--grid)" : "var(--axis)" }));
+    if (Y(y) < h - 20 && Y(y) > 14) parts.push(make("text", { x: 4, y: Y(y) - 4 }, name(y)));
+  }
+  let line = null;
+  samples.forEach((v, i) => {
+    if (v.mode === OFF) { line = null; return; }
+    if (!line || line.mode !== v.mode) {
+      const join = line ? line.points.slice(-1) : [];
+      line = { mode: v.mode, points: join };
+      parts.push(line);
+    }
+    line.points.push(X(v.x).toFixed(1) + "," + Y(v.y).toFixed(1));
+  });
+  const nodes = parts.map(p => p.points ? make("polyline", { points: p.points.join(" "), fill: "none",
+    stroke: p.mode === BACK ? "var(--home)" : "var(--out)", "stroke-width": 2.5, "stroke-linejoin": "round",
+    ...(p.mode === BACK && { "stroke-dasharray": "8 5" }) }) : p);
+  samples.forEach((v, i) => {
+    if (hit(i)) nodes.push(make("path", { d: `M${X(v.x) - 6} ${Y(v.y) - 6}l12 12m0 -12l-12 12`,
+      stroke: "var(--hit)", "stroke-width": 3, "stroke-linecap": "round" }));
+  });
+  nodes.push(make("circle", { cx: X(0), cy: Y(0), r: 8, fill: "var(--ink)",
+    stroke: "var(--surface)", "stroke-width": 2 }));
+  nodes.push(make("text", { x: X(0) + 14, y: Y(0) + 20, class: "name" }, "Start"));
+  if (s) {
+    const car = make("g", { transform: `translate(${X(s.x)} ${Y(s.y)}) rotate(${s.heading / 10})` });
+    car.append(make("path", { d: "M0 -17L12 13L0 6L-12 13Z", fill: s.mode === BACK ? "var(--home)" : "var(--out)",
+      stroke: "var(--surface)", "stroke-width": 2, "stroke-linejoin": "round" }));
+    nodes.push(car);
+    if (distance(s) * scale > 50) nodes.push(make("text", { x: X(s.x) + 18, y: Y(s.y) - 10, class: "name" }, "Auto"));
+  }
+  svg.replaceChildren(...nodes);
+}
+
+$("map").addEventListener("pointermove", event => {
+  const svg = $("map"), r = svg.getBoundingClientRect(), px = event.clientX - r.left, py = event.clientY - r.top;
+  let best = null, near = 24;
+  for (const v of samples) {
+    if (v.mode === OFF) continue;
+    const d = Math.hypot(svg.toMap.X(v.x) - px, svg.toMap.Y(v.y) - py);
+    if (d < near) { near = d; best = v; }
+  }
+  const tip = $("tip");
+  tip.hidden = !best;
+  if (!best) return;
+  const first = samples.find(v => v.mode !== OFF);
+  tip.textContent = number((best.time - first.time) / 1000, 1) + " s · " + metres(distance(best)) + " od startu · " + side(best.heading / 10);
+  const top = svg.offsetTop + py + 14, x = svg.offsetLeft + px + 14;
+  tip.style.top = top + "px";
+  tip.style.left = Math.min(x, svg.offsetLeft + r.width - tip.offsetWidth) + "px";
+});
+$("map").addEventListener("pointerleave", () => { $("tip").hidden = true; });
+$("real").addEventListener("input", () => { dirty = true; });
+addEventListener("resize", () => { dirty = true; });
+
+function draw() {
+  const s = samples[samples.length - 1];
+  const fresh = arrived > 0 && performance.now() - arrived < 1500;
+  showLink(fresh);
+  $("numbers").classList.toggle("old", !fresh && !(link && link.source === "zaznam"));
+  if (dirty) {
+    dirty = false;
+    showNumbers(s);
+    showAdvice(s);
+    drawMap(s);
+  }
+}
+setInterval(draw, 100);
+draw();
+</script>
+</body>
+</html>

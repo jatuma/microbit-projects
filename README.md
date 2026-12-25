@@ -6,6 +6,7 @@ Každý projekt má vlastní složku.
 | Projekt | Popis |
 |---------|-------|
 | [vanocni-darek](vanocni-darek/) | Vánoční program na rozbalení: menu se 4 režimy (Vánoce, Mazlíček, Vločky, Náhoda), vlastní české písmo s diakritikou. |
+| [wheelbit](wheelbit/) | Auto MakeKit Wheel:bit na dálkové ovládání: program pro auto a pro ovladač z druhého micro:bitu (řízení nakláněním, návrat na start, jízda za světlem, vysílačka) a dashboard s polohou auta v počítači. |
 
 ## Společné nástroje
 
