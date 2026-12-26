@@ -22,15 +22,17 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "..")
 TARGET = os.path.join(HERE, "..", "..", "build")
-BOARDS = {"auto": ("main.py", "hledani.py", "rozhled.py", "vysilacka.py"), "ovladac": ("main.py",)}
+BOARDS = {"auto": ("main.py", "hledani.py", "rozhled.py", "vysilacka.py"), "ovladac": ("main.py", "../auto/vysilacka.py")}
 CHUNK, CHUNKS = 126, 159    # změřeno na desce: 159 kousků po 126 bajtech
 
-# Názvy z MicroPythonu, které se zkrátit nesmí, i když je program používá také pro sebe
+# Názvy z MicroPythonu, které se zkrátit nesmí, i když je program používá také pro sebe.
+# PLAY_HERE přepíná zkouška tools/jizda.py.
 FOREIGN = set(dir(builtins)) | set(keyword.kwlist) | set("""
     pin0 pin1 pin2 pin_logo button_a button_b display compass accelerometer sleep running_time Image
     show set_pixel write_analog read_analog set_analog_period is_touched is_pressed was_pressed
     get_x get_y get_z get_values on off config send send_bytes receive receive_bytes_into receive_full
     pitch stop play mem32 collect mem_free asm_thumb modules pack unpack calcsize
+    PLAY_HERE
     pi sqrt atan2 degrees radians exp sin cos microbit gc math music radio struct sys machine micropython
 """.split())
 for kind in (str, bytes, bytearray, list, dict, set, tuple, int, float, array.array, io.StringIO, io.BytesIO):
@@ -97,7 +99,7 @@ def plan(board):
     sources = {}
     for name in BOARDS[board]:
         with open(os.path.join(SOURCE, board, name), encoding="utf-8") as f:
-            sources[name] = f.read()
+            sources[os.path.basename(name)] = f.read()
     own, keep, used = set(), set(FOREIGN), Counter()
     for source in sources.values():
         names, fixed = own_names(ast.parse(source))

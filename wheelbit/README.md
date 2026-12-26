@@ -17,7 +17,7 @@ python -X utf8 wheelbit/tools/zmensi.py
 Pak pro každou desku zvlášť:
 
 1. Připojte micro:bit k počítači přes USB.
-2. Otevřete <https://python.microbit.org> v Chromu nebo Edge a přetáhněte do něj zmenšený `main.py` ze složky `build/ovladac`, do auta všechny čtyři soubory ze složky `build/auto`. Když se editor zeptá, `main.py` nahraďte a ostatní přidejte jako další soubory.
+2. Otevřete <https://python.microbit.org> v Chromu nebo Edge a přetáhněte do něj oba soubory ze složky `build/ovladac`, do auta všechny čtyři soubory ze složky `build/auto`. Když se editor zeptá, `main.py` nahraďte a ostatní přidejte jako další soubory.
 3. Klikněte na *Send to micro:bit*. Pokud se tím v autě smaže nastavení kompasu, nastavte ho znovu (níže).
 
 Při nahrávání přes sériovou linku (`ufs`, Thonny) desku potom restartujte tlačítkem na zadní straně. Po měkkém restartu (Ctrl-D) může program ovladače skončit chybou `NameError`, protože firmware 2.1 si pamatuje starou paměť rádia. Po zapnutí nebo restartu tlačítkem se to nestává.
@@ -69,7 +69,7 @@ Ovladač držte vodorovně, displejem nahoru, zlatým logem od sebe.
 | držet **B** při zapnuté jízdě | turbo (naskočí po 0,4 vteřiny) |
 | krátce **B** při zapnuté jízdě | řízení skončí a auto se samo vrátí (níže) |
 | **A** při návratu | návrat hned zastaví |
-| držet **B** při vypnuté jízdě | nahrává řeč, po puštění ji přehraje auto |
+| držet **B** při vypnuté jízdě | nahrává řeč, po puštění ji přehraje ovladač, nebo auto ([níže](#vysílačka)) |
 | dotyk **loga** | houká |
 
 Když auto půl vteřiny neslyší ovladač, samo zastaví a usne.
@@ -111,14 +111,16 @@ Každá jízda se uloží do `build/jizdy`. Přehraje se volbou `--prehraj build
 ## Vysílačka
 
 1. Na ovladači vypněte jízdu tlačítkem **A** (na displeji je křížek).
-2. Podržte **B**. Až se ukáže mikrofon, mluvte zblízka k ovladači, nejvýš 3 vteřiny.
-3. Pusťte **B**. Displej ukáže šipku, řeč se odešle a auto ji přehraje. Jakmile šipka zmizí, dá se zase jezdit, i když auto ještě mluví.
+2. Podržte **B**. Až se ukáže mikrofon, mluvte zblízka k ovladači, nejvýš 2,3 vteřiny (3, když řeč přehrává auto).
+3. Pusťte **B**. Displej ukáže notu a ovladač řeč přehraje. Dokud hraje, nedá se jezdit.
+
+Aby řeč přehrálo auto, nastavte v `ovladac/main.py` `PLAY_HERE = False` a program nahrajte znovu. Displej pak místo noty ukáže šipku a řeč se odešle. Jakmile šipka zmizí, dá se zase jezdit, i když auto ještě mluví.
 
 Houkačka řeč přeruší. Zvuk je ostrý, protože malý reproduktor hraje hlavně vysoké tóny a ovladač je proto zesiluje. Místa, kde nikdo nemluví, ovladač ztiší. Přenos není šifrovaný. Do obou desek nahrajte vždy stejně novou verzi programu, jinak auto nepojede nebo řeč bude tichá či přebuzená.
 
-- **Řeč je tichá nebo chraplavá:** upravte `LOUD` v `auto/vysilacka.py` (1 až 6, jde i 2.5). Větší je hlasitější, menší čistší.
+- **Řeč je tichá nebo chraplavá:** upravte `LOUD` v `auto/vysilacka.py` (1 až 6, jde i 2.5) a soubor nahrajte do desky, která řeč přehrává. Větší je hlasitější, menší čistší.
 - **V tichu je slyšet moc šumu:** zvětšete `QUIET` v ovladači.
-- **Nahrávka je kratší než 3 vteřiny:** ovladači nestačí paměť, délku si podle ní sám zkrátí.
+- **Nahrávka je kratší:** ovladači nestačí paměť, délku si podle ní sám zkrátí.
 
 MicroPython 2.1 nahrávání nepodporuje, proto ovladač čte mikrofon přímo přes AD převodník čipu. Funguje to jen na micro:bitu V2.
 

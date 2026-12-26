@@ -11,6 +11,7 @@ import io
 import math
 import os
 import random
+import re
 import struct
 import sys
 import types
@@ -181,12 +182,15 @@ class Car:
         return [h for when, h in self.track if when <= t][-1]
 
 
-for _n in ("HAPPY", "ASLEEP", "NO", "ARROW_N", "ARROW_S", "ARROW_E", "ARROW_W", "YES", "HOUSE", "ALL_CLOCKS"):
+for _n in ("HAPPY", "ASLEEP", "NO", "ARROW_N", "ARROW_S", "ARROW_E", "ARROW_W", "YES", "HOUSE", "ALL_CLOCKS", "MUSIC_QUAVER"):
     setattr(Image, _n, _n)
 
 
-def run(path, end, events=(), inbox=(), car=None, files=None, sound=lambda t: 0, memory=60000):
-    """Spustí program do času end. events = [(od, do, co, hodnota)], inbox = [(čas, zpráva)]."""
+def run(path, end, events=(), inbox=(), car=None, files=None, sound=lambda t: 0, memory=60000, here=False):
+    """Spustí program do času end. events = [(od, do, co, hodnota)], inbox = [(čas, zpráva)].
+
+    here = přehraje řeč ovladač sám, místo aby ji poslal autu?
+    """
     now = [0]
     log = {"out": [], "sent": [], "P1": [], "P2": [], "show": [], "horn": []}
     inbox = list(inbox)
@@ -300,13 +304,21 @@ def run(path, end, events=(), inbox=(), car=None, files=None, sound=lambda t: 0,
     music.stop = lambda pin: log["horn"].append((now[0], 0))
     sys.modules.update(microbit=m, radio=radio, music=music, machine=machine,
                        micropython=micropython, gc=fake_gc)
-    sys.modules.pop("vysilacka", None)      # druhá část programu auta se načte znovu
+    sys.modules.pop("vysilacka", None)      # druhá část programu se načte znovu
+    folder = os.path.dirname(os.path.join(PROGRAMS, path))      # zmenšené programy mají každý svou
+    sys.path.insert(0, folder)
     try:
         with open(os.path.join(PROGRAMS, path), encoding="utf-8") as f:
-            exec(compile(f.read(), path, "exec"), {"__name__": "__main__", "open": fake_open,
+            source = f.read()
+        if "ovladac" in path:
+            source, found = re.subn(r"^PLAY_HERE ?= ?\w+", "PLAY_HERE={}".format(here), source, flags=re.M)
+            assert found == 1
+        exec(compile(source, path, "exec"), {"__name__": "__main__", "open": fake_open,
                                                       "print": lambda *a, sep=" ": log["out"].append((now[0], sep.join(map(str, a))))})
     except Stop:
         pass
+    finally:
+        sys.path.remove(folder)
     return log
 
 
@@ -739,6 +751,18 @@ power = sorted(strong(m[5:]) for _, m in pause)
 check("řeč: šum v pauzách ztlumí", power[len(power) // 5] * 8 < power[-len(power) // 4], (round(power[len(power) // 5]), round(power[-len(power) // 4])))
 turbo = run("ovladac/main.py", 4000, [(500, 600, "a", 1), (1000, 2000, "b", 1)], sound=tone)
 check("řeč: za jízdy je B turbo", not voice_of(turbo))
+
+# Přehrání přímo na ovladači
+own = run("ovladac/main.py", 9000, [(1000, 2500, "b", 1), (5000, 6500, "b", 1)], sound=tone, here=True)
+check("řeč na ovladači: nic neposílá", not voice_of(own))
+check("řeč na ovladači: každá nahrávka jednou", len(own["voice"]) == 2, [t for t, _ in own["voice"]])
+first, second = [data for _, data in own["voice"]]
+check("řeč na ovladači: stejný zvuk jako v autě", first[:count * 896] == whole)
+check("řeč na ovladači: přehraje celou a skončí", 0 <= len(first) - count * 896 < 1300 and set(first[count * 896 + 40:]) == {256},
+      len(first) - count * 896)
+check("řeč na ovladači: druhá zní také", abs(len(second) - len(first)) < 1000 and like_tone(second[:(count - 1) * 896]) > 0.88,
+      (len(second) - len(first), round(like_tone(second[:(count - 1) * 896]), 3)))      # začíná jindy, může mít o blok míň
+check("řeč na ovladači: potom zase řídí", own["sent"][-1][1] == text("WB,0,0,0,0"))
 
 # Ztracené pakety
 rnd = random.Random(1)

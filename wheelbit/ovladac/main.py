@@ -11,7 +11,8 @@
 #   dotyk LOGA   = houkačka
 #
 # Vysílačka, když je jízda vypnutá:
-#   držet B      = nahrává řeč (nejvýš 3 s), po puštění ji přehraje auto
+#   držet B      = nahrává řeč (asi 2 až 3 s), po puštění ji přehraje ovladač
+#                  (s PLAY_HERE = False auto)
 #
 # Zprávy auta o jeho poloze vypisuje po USB, čte je dashboard/server.py.
 
@@ -24,6 +25,7 @@ import radio
 import struct
 
 GROUP = 24          # skupina rádia, musí být stejná jako v autě
+PLAY_HERE = True    # True = řeč přehraje sám ovladač, False = pošle ji autu
 
 SPEED = 60          # běžná rychlost v % (turbo je vždy 100)
 TURN = 50           # síla zatáčení v %
@@ -189,8 +191,8 @@ def record():
     return count
 
 
-def send_voice(count, number):
-    """Zaostří a zesílí nahrávku a pošle ji dvakrát, kdyby se nějaký paket ztratil."""
+def prepare(count):
+    """Zaostří nahrávku a vrátí zesílení na začátku každého bloku a na konci posledního."""
     last = blocks[0][0]
     for i in range(count):
         last = sharpen(places[i], BLOCK, last)
@@ -206,13 +208,43 @@ def send_voice(count, number):
         part = (10 * level - 13 * noise) * 256 // (15 * noise)
         gains.append((127 << 16) // loud * max(10, min(256, part)) >> 8)
     gains.append(gains[-1])
-    packet = bytearray(b"WV" + bytes([number, count]) + bytes(1 + BLOCK))
-    start = address(packet) + 5
+    return gains
+
+
+class Speech:
+    """Nahrávka jako řada paketů, každý se spočítá, až když je potřeba."""
+
+    def __init__(self, count, number):
+        self.gains = prepare(count)
+        self.packet = bytearray(b"WV" + bytes([number, count]) + bytes(1 + BLOCK))
+        self.start = address(self.packet) + 5
+        self.ready = None       # který blok je teď v paketu
+
+    def __len__(self):
+        return len(self.gains) - 1
+
+    def __getitem__(self, i):
+        if i != self.ready:
+            self.ready = self.packet[4] = i
+            gain = self.gains[i]
+            pack(self.start, blocks[i], gain, (self.gains[i + 1] - gain) // BLOCK)
+        return self.packet
+
+
+def send_voice(speech):
+    """Pošle řeč dvakrát, kdyby se nějaký paket ztratil."""
     for _ in range(2):
-        for i in range(count):
-            packet[4] = i
-            pack(start, blocks[i], gains[i], (gains[i + 1] - gains[i]) // BLOCK)
-            radio.send_bytes(packet)
+        for i in range(len(speech)):
+            radio.send_bytes(speech[i])
+
+
+def play_voice(speech):
+    """Přehraje řeč na ovladači a počká, až skončí."""
+    gc.collect()
+    player.start(speech)
+    while player.parts is not None:
+        player.update()
+        sleep(5)
 
 
 def forward():
@@ -231,6 +263,9 @@ TALK = Image("00900:00900:90909:09990:00900")
 
 radio.config(group=GROUP, power=7, length=251)
 radio.on()
+
+if PLAY_HERE:
+    from vysilacka import player    # stejný přehrávač jako v autě
 
 # Paměť na nahrávku se zabere hned, později by nemusela být volná
 blocks = []
@@ -281,10 +316,10 @@ while True:
 
     if mode == OFF and down and not ignore and click is None:
         count = record()
-        display.show(Image.ARROW_N)
+        display.show(Image.MUSIC_QUAVER if PLAY_HERE else Image.ARROW_N)
         if count > 8:       # kratší než čtvrt vteřiny je jen ťuknutí
             number = (number + 1) % 256
-            send_voice(count, number)
+            (play_voice if PLAY_HERE else send_voice)(Speech(count, number))
         while button_b.is_pressed():
             sleep(20)
         down = False
